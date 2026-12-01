@@ -1,0 +1,133 @@
+/// One row per photo: Salesforce photos (with the image recognition facings from Jun to Sep 2026) and FIELD photos from the cutover
+table Photo
+
+	/// Photos taken
+	measure Photos = COUNTROWS ( 'Photo' )
+		formatString: #,##0
+		displayFolder: Photos
+
+	/// Photos taken on completed visits per completed visit. Photos from visits not completed (or with no completion answer, e.g. ExampleClient Banneri Stores Tactical, Apr-May 2025) are left out so they do not inflate the ratio
+	measure 'Photos per Completed Visit' = DIVIDE ( CALCULATE ( [Photos], 'Visit'[Completed] = 1 ), [Completed Visits] )
+		formatString: 0.0
+		displayFolder: Photos
+
+	/// Photos the Salesforce image recognition read (photos with a count of all products detected)
+	measure 'Recognised Photos' = CALCULATE ( COUNTROWS ( 'Photo' ), 'Photo'[Recognised] = "Yes" )
+		formatString: #,##0
+		displayFolder: Image Recognition
+
+	/// Facings of every product the image recognition detected in the photos: ExampleClient products plus all other products (label SKU)
+	measure 'Facings Detected' = SUM ( 'Photo'[All Facings] )
+		formatString: #,##0
+		displayFolder: Image Recognition
+
+	/// Visits with at least one recognised photo
+	measure 'Visits with Recognition' = CALCULATE ( DISTINCTCOUNT ( 'Photo'[Visit ID] ), 'Photo'[Recognised] = "Yes" )
+		formatString: #,##0
+		displayFolder: Image Recognition
+
+	/// Stores with at least one recognised photo
+	measure 'Stores with Recognition' = COUNTROWS ( SUMMARIZE ( CALCULATETABLE ( 'Photo', 'Photo'[Recognised] = "Yes" ), 'Visit'[Store ID] ) )
+		formatString: #,##0
+		displayFolder: Image Recognition
+
+	/// Date of the latest visit with a recognised photo (image recognition ran on Salesforce photos up to 15 Sep 2026)
+	measure 'Latest Recognised Visit Date' = MAXX ( CALCULATETABLE ( 'Photo', 'Photo'[Recognised] = "Yes" ), RELATED ( 'Visit'[Visit Date] ) )
+		formatString: dd mmm yyyy
+		displayFolder: Image Recognition
+
+	column 'Photo ID'
+		dataType: string
+		isHidden
+		summarizeBy: none
+		sourceColumn: Photo ID
+
+	column 'Visit ID'
+		dataType: string
+		isHidden
+		summarizeBy: none
+		sourceColumn: Visit ID
+
+	/// Photo question the rep answered
+	column Question
+		dataType: string
+		summarizeBy: none
+		sourceColumn: Question
+
+	/// Photo question grouped: Before merchandising, Section on exit, Competitor activity, Distribution gap closed, Feature compliance, Incremental display, FSDU in place, Category shelf or Other
+	column 'Photo Type'
+		dataType: string
+		summarizeBy: none
+		sourceColumn: Photo Type
+
+	column Source
+		dataType: string
+		summarizeBy: none
+		sourceColumn: Source
+
+	/// Thumbnail shown in tables: Salesforce large thumbnail; FIELD small image (the large FIELD image does not render in table visuals)
+	column Thumbnail
+		dataType: string
+		dataCategory: ImageUrl
+		summarizeBy: none
+		sourceColumn: Thumbnail
+
+	/// Full-size image link
+	column 'Image Link'
+		dataType: string
+		dataCategory: WebUrl
+		summarizeBy: none
+		sourceColumn: Image Link
+
+	column 'All Facings'
+		dataType: int64
+		isHidden
+		formatString: 0
+		summarizeBy: none
+		sourceColumn: Facings Detected
+
+	/// Yes when the Salesforce image recognition read the photo
+	column Recognised
+		dataType: string
+		summarizeBy: none
+		sourceColumn: Recognised
+
+	partition Photo = m
+		mode: import
+		source =
+				let
+					Recognition = #"SF Recognition",
+					// A recognised photo has a SKU row: the products the recognition did not match to a named ExampleClient product. All facings = SKU facings + ExampleClient facings
+					RecognisedIds = Table.Buffer(Table.Distinct(Table.SelectColumns(Table.SelectRows(Recognition, each [Label] = "SKU"), {"PhotoId"}))),
+					AllLabels = Table.RemoveColumns(Table.NestedJoin(Recognition, {"PhotoId"}, RecognisedIds, {"PhotoId"}, "R", JoinKind.Inner), {"R"}),
+					Totals = Table.Group(AllLabels, {"PhotoId"}, {{"Facings Detected", each List.Sum([QuantityFound]), type nullable number}}),
+					SFWithTotals = Table.ExpandTableColumn(Table.NestedJoin(#"SF Photos", {"PhotoId"}, Totals, {"PhotoId"}, "T", JoinKind.LeftOuter), "T", {"Facings Detected"}),
+					SFRows = Table.FromRecords(Table.TransformRows(SFWithTotals, (r) => [
+						#"Photo ID" = "SF-" & r[PhotoId], #"Visit ID" = "SF-" & r[VisitId], Question = r[Question], Source = "Salesforce",
+						Thumbnail = if r[LargeUrl] <> null then r[LargeUrl] else r[SmallUrl],
+						#"Image Link" = if r[FullUrl] <> null then r[FullUrl] else r[LargeUrl],
+						#"Facings Detected" = r[Facings Detected]])),
+					FXRows = Table.FromRecords(Table.TransformRows(#"FIELD Photos", (r) => [
+						#"Photo ID" = "FX-" & Text.From(r[FieldVisitPhotoId]), #"Visit ID" = "FX-" & Text.From(r[FieldVisitId]),
+						Question = if r[Question] = null then null else Text.Upper(Text.Start(Text.Trim(r[Question]), 1)) & Text.Lower(Text.Middle(Text.Trim(r[Question]), 1)), Source = "FIELD",
+						Thumbnail = r[PhotoURL_Small],
+						#"Image Link" = if r[PhotoURL_Big] <> null then r[PhotoURL_Big] else r[PhotoURL_Small],
+						#"Facings Detected" = null])),
+					Combined = Table.Combine({SFRows, FXRows}),
+					CleanQuestion = Table.TransformColumns(Combined, {{"Question", each if _ = null then "(no question)" else Text.TrimEnd(Text.Trim(_), {"?", " "}), type text}}),
+					AddType = Table.AddColumn(CleanQuestion, "Photo Type", each
+						let q = Text.Lower([Question]) in
+						if Text.Contains(q, "before merchandising") then "Before merchandising"
+						else if Text.Contains(q, "on exit") then "Section on exit"
+						else if Text.Contains(q, "competitor") then "Competitor activity"
+						else if Text.Contains(q, "distribution gap") then "Distribution gap closed"
+						else if Text.Contains(q, "feature") then "Feature compliance"
+						else if Text.Contains(q, "incremental") then "Incremental display"
+						else if Text.Contains(q, "fsdu") then "FSDU in place"
+						else if Text.StartsWith(q, "picture of") then "Category shelf"
+						else "Other", type text),
+					AddRecognised = Table.AddColumn(AddType, "Recognised", each if [Facings Detected] <> null and [Facings Detected] > 0 then "Yes" else "No", type text),
+					Typed = Table.TransformColumnTypes(AddRecognised, {{"Photo ID", type text}, {"Visit ID", type text}, {"Question", type text}, {"Source", type text}, {"Thumbnail", type text}, {"Image Link", type text}, {"Facings Detected", Int64.Type}})
+				in
+					Typed
+

@@ -1,0 +1,42 @@
+/// One row per ExampleClient product: the 14 catalogue products plus any new product name FIELD reps record
+table Product
+
+	column 'Product Key'
+		dataType: string
+		isHidden
+		summarizeBy: none
+		sourceColumn: Product Key
+
+	/// Tidy product name (the surveys spell some names differently, e.g. a misspelt flavour)
+	column Product
+		dataType: string
+		summarizeBy: none
+		sourceColumn: Product
+		sortByColumn: 'Sort Order'
+
+	column 'Sort Order'
+		dataType: int64
+		isHidden
+		formatString: 0
+		summarizeBy: none
+		sourceColumn: Sort Order
+
+	partition Product = m
+		mode: import
+		source =
+				let
+					Catalogue = #"Product Catalogue",
+					// Product names FIELD reps recorded that are not in the catalogue are added at the end
+					Seen = Table.SelectRows(#"FIELD Answers", each [Question Lower] = "product" and [Answer] <> null),
+					SeenKeys = Table.Distinct(Table.TransformColumns(Table.RenameColumns(Table.SelectColumns(Seen, {"Answer"}), {{"Answer", "Product Key"}}), {{"Product Key", Text.Trim, type text}})),
+					WithLower = Table.AddColumn(SeenKeys, "Lower", each Text.Lower([Product Key]), type text),
+					CatalogueLower = Table.AddColumn(Table.SelectColumns(Catalogue, {"Product Key"}), "Lower", each Text.Lower([Product Key]), type text),
+					New = Table.RemoveColumns(Table.NestedJoin(WithLower, {"Lower"}, CatalogueLower, {"Lower"}, "C", JoinKind.LeftAnti), {"C"}),
+					NewUnique = Table.RemoveColumns(Table.Distinct(New, {"Lower"}), {"Lower"}),
+					// FIELD names arrive upper case, so new products get proper case (the same key Product Check uses)
+					NewKeys = Table.TransformColumns(NewUnique, {{"Product Key", Text.Proper, type text}}),
+					NewRows = Table.AddColumn(Table.AddColumn(NewKeys, "Product", each [Product Key], type text), "Sort Order", each 99, Int64.Type),
+					All = Table.Combine({Table.SelectColumns(Catalogue, {"Product Key", "Product", "Sort Order"}), NewRows})
+				in
+					All
+

@@ -1,0 +1,67 @@
+/// One row per day from 1 Apr 2025 to the end of the year six months ahead
+table Calendar
+	dataCategory: Time
+
+	column Date
+		dataType: dateTime
+		formatString: dd mmm yyyy
+		summarizeBy: none
+		sourceColumn: Date
+
+	column Year
+		dataType: int64
+		formatString: 0
+		summarizeBy: none
+		sourceColumn: Year
+
+	column 'Month Number'
+		dataType: int64
+		isHidden
+		formatString: 0
+		summarizeBy: none
+		sourceColumn: Month Number
+
+	column Month
+		dataType: string
+		summarizeBy: none
+		sourceColumn: Month
+		sortByColumn: 'Month Number'
+
+	/// Month and year, e.g. Oct 2026
+	column 'Month Year'
+		dataType: string
+		summarizeBy: none
+		sourceColumn: Month Year
+		sortByColumn: 'Month Year Sort'
+
+	column 'Month Year Sort'
+		dataType: int64
+		isHidden
+		formatString: 0
+		summarizeBy: none
+		sourceColumn: Month Year Sort
+
+	/// Monday of the week (WC date)
+	column 'Week Commencing'
+		dataType: dateTime
+		formatString: dd mmm yyyy
+		summarizeBy: none
+		sourceColumn: Week Commencing
+
+	partition Calendar = m
+		mode: import
+		source =
+				let
+					StartDate = #date(2025, 4, 1),
+					EndDate = Date.EndOfYear(Date.AddMonths(Date.From(DateTime.LocalNow()), 6)),
+					Dates = List.Dates(StartDate, Duration.Days(EndDate - StartDate) + 1, #duration(1, 0, 0, 0)),
+					Base = Table.FromList(Dates, Splitter.SplitByNothing(), type table [Date = date]),
+					AddYear = Table.AddColumn(Base, "Year", each Date.Year([Date]), Int64.Type),
+					AddMonthNumber = Table.AddColumn(AddYear, "Month Number", each Date.Month([Date]), Int64.Type),
+					AddMonth = Table.AddColumn(AddMonthNumber, "Month", each Date.ToText([Date], [Format = "MMMM", Culture = "en-IE"]), type text),
+					AddMonthYear = Table.AddColumn(AddMonth, "Month Year", each Date.ToText([Date], [Format = "MMM yyyy", Culture = "en-IE"]), type text),
+					AddMonthYearSort = Table.AddColumn(AddMonthYear, "Month Year Sort", each Date.Year([Date]) * 100 + Date.Month([Date]), Int64.Type),
+					AddWeek = Table.AddColumn(AddMonthYearSort, "Week Commencing", each Date.StartOfWeek([Date], Day.Monday), type date)
+				in
+					AddWeek
+

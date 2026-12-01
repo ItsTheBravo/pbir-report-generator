@@ -1,0 +1,86 @@
+/// One row per store across Salesforce and FIELD. The same store keeps one Store ID in both systems (retailer code plus store number, e.g. SUP1731).
+table Store
+
+	/// Stores on the FIELD call file: stores booked for ExampleClient in FIELD
+	measure 'Stores on Call File' = CALCULATE ( COUNTROWS ( 'Store' ), 'Store'[On Call File] = "Yes" )
+		formatString: #,##0
+		displayFolder: Coverage
+
+	column 'Store ID'
+		dataType: string
+		isHidden
+		summarizeBy: none
+		sourceColumn: Store ID
+
+	/// Store name (FIELD name where the store is in FIELD, else the Salesforce name)
+	column Store
+		dataType: string
+		summarizeBy: none
+		sourceColumn: Store
+
+	/// Bannerc, Bannern, Banneri, Bannerd, BANNERB, Bannerf or Independent, from the FIELD retailer code or the Salesforce store name and campaign
+	column Fascia
+		dataType: string
+		summarizeBy: none
+		sourceColumn: Fascia
+
+	/// Grocery (Bannerc, Bannern, Banneri, Bannerf) or Convenience (Bannerd, BANNERB, Independent)
+	column Channel
+		dataType: string
+		summarizeBy: none
+		sourceColumn: Channel
+
+	column Town
+		dataType: string
+		dataCategory: City
+		summarizeBy: none
+		sourceColumn: Town
+
+	column County
+		dataType: string
+		dataCategory: StateOrProvince
+		summarizeBy: none
+		sourceColumn: County
+
+	/// Yes when the store is booked for ExampleClient in FIELD
+	column 'On Call File'
+		dataType: string
+		summarizeBy: none
+		sourceColumn: On Call File
+
+	partition Store = m
+		mode: import
+		source =
+				let
+					// FIELD rows first, so the FIELD store name and town win when a store is in both systems
+					Field = Table.SelectColumns(#"FIELD Stores", {"Store ID", "Store", "City", "Group Code"}),
+					FlexRows = Table.AddColumn(Table.AddColumn(Table.RenameColumns(Field, {{"City", "Town"}}), "County", each null, type nullable text), "On Call File", each "Yes", type text),
+					SF = Table.SelectColumns(#"SF Stores", {"Store ID", "StoreName", "Town", "County", "Group Code"}),
+					SFRows = Table.AddColumn(Table.RenameColumns(SF, {{"StoreName", "Store"}}), "On Call File", each "No", type text),
+					Combined = Table.Combine({FlexRows, SFRows}),
+					Grouped = Table.Group(Combined, {"Store ID"}, {
+						{"Store", each List.First(List.RemoveNulls([Store])), type nullable text},
+						{"Town", each List.First(List.RemoveNulls([Town])), type nullable text},
+						{"County", each List.First(List.RemoveNulls([County])), type nullable text},
+						{"Group Code", each List.First(List.RemoveNulls([Group Code])), type nullable text},
+						{"On Call File", each if List.Contains([On Call File], "Yes") then "Yes" else "No", type text}
+					}),
+					Kept = Table.SelectRows(Grouped, each [Store ID] <> null),
+					AddFascia = Table.AddColumn(Kept, "Fascia", each
+						if [Group Code] = "BNC" then "Bannerc"
+						else if [Group Code] = "BNN" then "Bannern"
+						else if [Group Code] = "BNI" then "Banneri"
+						else if [Group Code] = "BND" then "Bannerd"
+						else if [Group Code] = "BANNERB" then "BANNERB"
+						else if [Group Code] = "BNF" then "Bannerf"
+						else "Independent", type text),
+					AddChannel = Table.AddColumn(AddFascia, "Channel", each if List.Contains({"Bannerc", "Bannern", "Banneri", "Bannerf"}, [Fascia]) then "Grocery" else "Convenience", type text),
+					Tidy = Table.TransformColumns(AddChannel, {
+						{"Store", each if _ = null then "(unknown store)" else Text.Trim(_), type text},
+						{"Town", each if _ = null then null else Text.Proper(Text.Trim(_)), type nullable text},
+						{"County", each if _ = null then null else Text.Proper(Text.Trim(_)), type nullable text}
+					}),
+					Final = Table.SelectColumns(Tidy, {"Store ID", "Store", "Fascia", "Channel", "Town", "County", "On Call File"})
+				in
+					Final
+

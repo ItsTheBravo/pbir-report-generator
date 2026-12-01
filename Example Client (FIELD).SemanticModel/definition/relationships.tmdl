@@ -1,0 +1,28 @@
+relationship 'Visit to Store'
+	fromColumn: Visit.'Store ID'
+	toColumn: Store.'Store ID'
+
+relationship 'Visit to Calendar'
+	fromColumn: Visit.'Visit Date'
+	toColumn: Calendar.Date
+
+relationship 'Product Check to Visit'
+	fromColumn: 'Product Check'.'Visit ID'
+	toColumn: Visit.'Visit ID'
+
+relationship 'Product Check to Product'
+	fromColumn: 'Product Check'.'Product Key'
+	toColumn: Product.'Product Key'
+
+relationship 'Photo to Visit'
+	fromColumn: Photo.'Visit ID'
+	toColumn: Visit.'Visit ID'
+
+relationship 'Shelf Recognition to Photo'
+	fromColumn: 'Shelf Recognition'.'Photo ID'
+	toColumn: Photo.'Photo ID'
+
+relationship 'Shelf Recognition to Product'
+	fromColumn: 'Shelf Recognition'.'Product Key'
+	toColumn: Product.'Product Key'
+

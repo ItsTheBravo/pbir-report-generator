@@ -1,0 +1,84 @@
+/// One row per recognised photo and ExampleClient product: the facings the Salesforce image recognition found (Jun to Sep 2026; FIELD has no image recognition for ExampleClient)
+table 'Shelf Recognition'
+
+	/// Facings of ExampleClient products found by image recognition
+	measure 'ExampleClient Facings' = SUM ( 'Shelf Recognition'[Facings Found] )
+		formatString: #,##0
+		displayFolder: Image Recognition
+
+	/// ExampleClient facings as a share of all facings detected in the same photos (ExampleClient plus other products); by product when a product is selected
+	measure 'ExampleClient Share of Shelf' = DIVIDE ( [ExampleClient Facings], [Facings Detected] )
+		formatString: 0.0%
+		displayFolder: Image Recognition
+
+	/// ExampleClient share of shelf in the photos taken before merchandising (the shelf as the rep found it)
+	measure 'Share of Shelf on Arrival' = CALCULATE ( [ExampleClient Share of Shelf], 'Photo'[Photo Type] = "Before merchandising" )
+		formatString: 0.0%
+		displayFolder: Image Recognition
+
+	/// ExampleClient share of shelf in the photos of the section on exit (the shelf as the rep left it)
+	measure 'Share of Shelf on Exit' = CALCULATE ( [ExampleClient Share of Shelf], 'Photo'[Photo Type] = "Section on exit" )
+		formatString: 0.0%
+		displayFolder: Image Recognition
+
+	/// Share of shelf on exit minus share on arrival, in percentage points; blank unless both are available
+	measure 'Share of Shelf Uplift' = ```
+			VAR Arrival = [Share of Shelf on Arrival]
+			VAR ExitShare = [Share of Shelf on Exit]
+			RETURN
+				IF ( NOT ISBLANK ( Arrival ) && NOT ISBLANK ( ExitShare ), ExitShare - Arrival )
+			```
+		formatString: +0.0%;-0.0%;0.0%
+		displayFolder: Image Recognition
+
+	/// ExampleClient facings found per recognised photo
+	measure 'ExampleClient Facings per Photo' = DIVIDE ( [ExampleClient Facings], [Recognised Photos] )
+		formatString: 0.0
+		displayFolder: Image Recognition
+
+	/// Share of recognised photos in which the product (or any ExampleClient product) was found
+	measure 'Product Found Rate' = DIVIDE ( DISTINCTCOUNT ( 'Shelf Recognition'[Photo ID] ), [Recognised Photos] )
+		formatString: 0.0%
+		displayFolder: Image Recognition
+
+	/// Distinct ExampleClient products found per recognised photo
+	measure 'Products Found per Photo' = DIVIDE ( COUNTROWS ( 'Shelf Recognition' ), [Recognised Photos] )
+		formatString: 0.0
+		displayFolder: Image Recognition
+
+	column 'Photo ID'
+		dataType: string
+		isHidden
+		summarizeBy: none
+		sourceColumn: Photo ID
+
+	column 'Product Key'
+		dataType: string
+		isHidden
+		summarizeBy: none
+		sourceColumn: Product Key
+
+	column 'Facings Found'
+		dataType: int64
+		isHidden
+		formatString: 0
+		summarizeBy: none
+		sourceColumn: Facings Found
+
+	partition 'Shelf Recognition' = m
+		mode: import
+		source =
+				let
+					Recognition = #"SF Recognition",
+					// Only photos with a count of all products detected, so every share has a denominator
+					WithTotal = Table.Buffer(Table.Distinct(Table.SelectColumns(Table.SelectRows(Recognition, each [Label] = "SKU" and [QuantityFound] <> null and [QuantityFound] > 0), {"PhotoId"}))),
+					Labels = Table.Buffer(Table.SelectColumns(Table.SelectRows(#"Product Catalogue", each [Recognition Label] <> null), {"Recognition Label", "Product Key"})),
+					ExampleClient = Table.AddColumn(Table.SelectRows(Recognition, each [Label] <> null and [Label] <> "SKU"), "Label Upper", each Text.Upper(Text.Trim([Label])), type text),
+					WithProduct = Table.ExpandTableColumn(Table.NestedJoin(ExampleClient, {"Label Upper"}, Labels, {"Recognition Label"}, "L", JoinKind.Inner), "L", {"Product Key"}),
+					Counted = Table.RemoveColumns(Table.NestedJoin(WithProduct, {"PhotoId"}, WithTotal, {"PhotoId"}, "T", JoinKind.Inner), {"T"}),
+					Grouped = Table.Group(Counted, {"PhotoId", "Product Key"}, {{"Facings Found", each List.Sum([QuantityFound]), Int64.Type}}),
+					AddId = Table.AddColumn(Grouped, "Photo ID", each "SF-" & [PhotoId], type text),
+					Final = Table.SelectColumns(AddId, {"Photo ID", "Product Key", "Facings Found"})
+				in
+					Final
+

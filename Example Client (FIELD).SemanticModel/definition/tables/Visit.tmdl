@@ -1,0 +1,241 @@
+/// One row per visit: Salesforce history (to 15 Sep 2026) and FIELD visits from the cutover. Completed and Attempted drive every visit measure.
+table Visit
+
+	/// Visits the rep confirmed as completed. Salesforce: "Was this store visit completed?" answered Yes. FIELD: visit done and not answered No.
+	measure 'Completed Visits' = CALCULATE ( COUNTROWS ( 'Visit' ), 'Visit'[Completed] = 1 )
+		formatString: #,##0
+		displayFolder: Coverage
+
+	/// Visits where the rep reached the store and answered the completion question, completed or not
+	measure 'Attempted Visits' = CALCULATE ( COUNTROWS ( 'Visit' ), 'Visit'[Attempted] = 1 )
+		formatString: #,##0
+		displayFolder: Coverage
+
+	/// Completed visits as a share of attempted visits
+	measure 'Completion Rate' = DIVIDE ( [Completed Visits], [Attempted Visits] )
+		formatString: 0.0%
+		displayFolder: Coverage
+
+	/// Distinct field agent and day combinations with at least one completed visit
+	measure 'Agent Days' = ```
+			COUNTROWS (
+				CALCULATETABLE (
+					SUMMARIZE ( 'Visit', 'Visit'[Field Agent], 'Visit'[Visit Date] ),
+					'Visit'[Completed] = 1
+				)
+			)
+			```
+		formatString: #,##0
+		displayFolder: Coverage
+
+	/// Completed visits per agent day
+	measure 'Completed Visits per Agent Day' = DIVIDE ( [Completed Visits], [Agent Days] )
+		formatString: 0.0
+		displayFolder: Coverage
+
+	/// Distinct stores with an attempted visit
+	measure 'Stores Attempted' = CALCULATE ( DISTINCTCOUNT ( 'Visit'[Store ID] ), 'Visit'[Attempted] = 1 )
+		formatString: #,##0
+		displayFolder: Coverage
+
+	/// Distinct stores with a completed visit
+	measure 'Stores Visited' = CALCULATE ( DISTINCTCOUNT ( 'Visit'[Store ID] ), 'Visit'[Completed] = 1 )
+		formatString: #,##0
+		displayFolder: Coverage
+
+	/// Stores on the FIELD call file with an attempted visit
+	measure 'Call File Stores Attempted' = CALCULATE ( [Stores Attempted], 'Store'[On Call File] = "Yes" )
+		formatString: #,##0
+		displayFolder: Coverage
+
+	/// Call file stores attempted as a share of all stores on the FIELD call file
+	measure 'Call File Coverage' = DIVIDE ( [Call File Stores Attempted], [Stores on Call File] )
+		formatString: 0%
+		displayFolder: Coverage
+
+	/// Average minutes in store per completed visit, from the Time in and Time out answers; keying errors (under 1 or over 720 minutes) are left out
+	measure 'Average In Call Minutes' = CALCULATE ( AVERAGE ( 'Visit'[In Call Minutes] ), 'Visit'[Completed] = 1 )
+		formatString: #,##0
+		displayFolder: Coverage
+
+	/// Total hours in store on completed visits (valid Time in and Time out answers only)
+	measure 'In Call Hours' = DIVIDE ( CALCULATE ( SUM ( 'Visit'[In Call Minutes] ), 'Visit'[Completed] = 1 ), 60 )
+		formatString: #,##0.0
+		displayFolder: Coverage
+
+	/// Date of the latest completed visit in the current selection
+	measure 'Latest Visit Date' = CALCULATE ( MAX ( 'Visit'[Visit Date] ), 'Visit'[Completed] = 1 )
+		formatString: dd mmm yyyy
+		displayFolder: Coverage
+
+	/// Date of the latest completed visit in the whole model, ignoring every filter
+	measure 'Data Up To' = CALCULATE ( MAX ( 'Visit'[Visit Date] ), 'Visit'[Completed] = 1, REMOVEFILTERS () )
+		formatString: dd mmm yyyy
+		displayFolder: Coverage
+
+	column 'Visit ID'
+		dataType: string
+		isHidden
+		summarizeBy: none
+		sourceColumn: Visit ID
+
+	/// Salesforce visit number or FIELD visit ID, as the rep sees it
+	column 'Visit Ref'
+		dataType: string
+		summarizeBy: none
+		sourceColumn: Visit Ref
+
+	/// Salesforce (to 15 Sep 2026) or FIELD (from 16 Sep 2026)
+	column Source
+		dataType: string
+		summarizeBy: none
+		sourceColumn: Source
+
+	/// Salesforce campaign or FIELD project
+	column Campaign
+		dataType: string
+		summarizeBy: none
+		sourceColumn: Campaign
+
+	column 'Store ID'
+		dataType: string
+		isHidden
+		summarizeBy: none
+		sourceColumn: Store ID
+
+	/// Rep who made (Salesforce) or was booked for (FIELD) the visit
+	column 'Field Agent'
+		dataType: string
+		summarizeBy: none
+		sourceColumn: Field Agent
+
+	/// Date and time the visit started: Salesforce call start; FIELD visit date plus the Time in answer
+	column 'Visit Start'
+		dataType: dateTime
+		isHidden
+		formatString: dd mmm yyyy hh:nn
+		summarizeBy: none
+		sourceColumn: Visit Start
+
+	/// Salesforce call start date (planned date if not visited); FIELD date of the first photo, else the planned date
+	column 'Visit Date'
+		dataType: dateTime
+		formatString: dd mmm yyyy
+		summarizeBy: none
+		sourceColumn: Visit Date
+
+	column Completed
+		dataType: int64
+		isHidden
+		formatString: 0
+		summarizeBy: none
+		sourceColumn: Completed
+
+	column Attempted
+		dataType: int64
+		isHidden
+		formatString: 0
+		summarizeBy: none
+		sourceColumn: Attempted
+
+	/// Completed, Not completed, Not visited, or No completion answer (Salesforce calls without the completion question)
+	column Outcome
+		dataType: string
+		summarizeBy: none
+		sourceColumn: Outcome
+
+	column 'In Call Minutes'
+		dataType: int64
+		isHidden
+		formatString: 0
+		summarizeBy: none
+		sourceColumn: In Call Minutes
+
+	/// Reason given when the visit was not completed
+	column 'Reason Not Completed'
+		dataType: string
+		summarizeBy: none
+		sourceColumn: Reason Not Completed
+
+	/// Yes on each store's latest completed visit in the whole model
+	column 'Latest Visit'
+		dataType: string
+		summarizeBy: none
+		sourceColumn: Latest Visit
+
+	partition Visit = m
+		mode: import
+		source =
+				let
+					// Salesforce: completion, time and reason answers per visit
+					SFAnswers = Table.SelectRows(#"SF Answers", each List.Contains({"Was this store visit completed?", "Time in", "Time Out", "Reason not completed"}, [Question])),
+					SFPerVisit = Table.Group(SFAnswers, {"VisitId"}, {
+						{"Completed Answer", each List.First(List.RemoveNulls(Table.SelectRows(_, (r) => r[Question] = "Was this store visit completed?")[Answer])), type nullable text},
+						{"Time In", each List.First(List.RemoveNulls(Table.SelectRows(_, (r) => r[Question] = "Time in")[Answer])), type nullable text},
+						{"Time Out", each List.First(List.RemoveNulls(Table.SelectRows(_, (r) => r[Question] = "Time Out")[Answer])), type nullable text},
+						{"Reason", each List.First(List.RemoveNulls(Table.SelectRows(_, (r) => r[Question] = "Reason not completed")[Answer])), type nullable text}
+					}),
+					SFJoined = Table.ExpandTableColumn(Table.NestedJoin(#"SF Visits", {"VisitId"}, SFPerVisit, {"VisitId"}, "A", JoinKind.LeftOuter), "A", {"Completed Answer", "Time In", "Time Out", "Reason"}),
+					SFStoreIds = Table.Buffer(Table.SelectColumns(#"SF Stores", {"StoreRef", "Store ID"})),
+					SFWithStore = Table.ExpandTableColumn(Table.NestedJoin(SFJoined, {"StoreRef"}, SFStoreIds, {"StoreRef"}, "S", JoinKind.LeftOuter), "S", {"Store ID"}),
+					SFRows = Table.FromRecords(Table.TransformRows(SFWithStore, (r) =>
+						let
+							StartAt = if r[CallStart] <> null then r[CallStart] else r[PlannedDate],
+							Answer = if r[Completed Answer] = null then "" else Text.Upper(Text.Trim(r[Completed Answer])),
+							IsCompleted = if Answer = "YES" then 1 else 0,
+							IsAttempted = if Answer = "YES" or Answer = "NO" then 1 else 0,
+							Minutes = #"In Call Minutes"(r[Time In], r[Time Out])
+						in
+							[#"Visit ID" = "SF-" & r[VisitId], #"Visit Ref" = r[VisitRef], Source = "Salesforce", Campaign = r[Campaign],
+							 #"Store ID" = r[Store ID], #"Field Agent" = r[RepName],
+							 #"Visit Start" = StartAt, #"Visit Date" = if StartAt = null then null else Date.From(StartAt),
+							 Completed = IsCompleted, Attempted = IsAttempted,
+							 Outcome = if IsCompleted = 1 then "Completed" else if IsAttempted = 1 then "Not completed" else if r[Status] = "Completed" then "No completion answer" else "Not visited",
+							 #"In Call Minutes" = Minutes,
+							 #"Reason Not Completed" = if IsAttempted = 1 and IsCompleted = 0 then (if r[Reason] <> null then r[Reason] else r[NotMadeReason]) else null])),
+					// FIELD: completion, time and reason answers per visit, first photo date, store, rep and project
+					FXAnswers = Table.SelectRows(#"FIELD Answers", each List.Contains({"was this store visit completed?", "time in", "time out", "if no, why?"}, [Question Lower])),
+					FXPerVisit = Table.Group(FXAnswers, {"FieldVisitId"}, {
+						{"Completed Answer", each List.First(List.RemoveNulls(Table.SelectRows(_, (r) => r[Question Lower] = "was this store visit completed?")[Answer])), type nullable text},
+						{"Time In", each List.First(List.RemoveNulls(Table.SelectRows(_, (r) => r[Question Lower] = "time in")[Answer])), type nullable text},
+						{"Time Out", each List.First(List.RemoveNulls(Table.SelectRows(_, (r) => r[Question Lower] = "time out")[Answer])), type nullable text},
+						{"Reason", each List.First(List.RemoveNulls(Table.SelectRows(_, (r) => r[Question Lower] = "if no, why?")[Answer])), type nullable text}
+					}),
+					// The day of the first photo is the real visit day (the FIELD visit date is the planned date)
+					FirstPhoto = Table.Group(#"FIELD Photos", {"FieldVisitId"}, {{"First Photo", each List.Min(List.Transform(List.RemoveNulls([CreatedDate]), Date.From)), type nullable date}}),
+					FXStoreIds = Table.Buffer(Table.SelectColumns(#"FIELD Stores", {"FieldStoreId", "Store ID"})),
+					Employees = Table.Buffer(Table.Distinct(Table.SelectColumns(#"FIELD Table"(#"FIELD Visits Dataflow ID", "d_Employees"), {"EmployeeId", "EmployeeName"}), {"EmployeeId"})),
+					Projects = Table.Buffer(Table.Distinct(Table.SelectColumns(#"FIELD Table"(#"FIELD Visits Dataflow ID", "d_Projects"), {"FieldProjectId", "Project"}), {"FieldProjectId"})),
+					FX1 = Table.ExpandTableColumn(Table.NestedJoin(#"FIELD Visits", {"FieldVisitId"}, FXPerVisit, {"FieldVisitId"}, "A", JoinKind.LeftOuter), "A", {"Completed Answer", "Time In", "Time Out", "Reason"}),
+					FX2 = Table.ExpandTableColumn(Table.NestedJoin(FX1, {"FieldVisitId"}, FirstPhoto, {"FieldVisitId"}, "P", JoinKind.LeftOuter), "P", {"First Photo"}),
+					FX3 = Table.ExpandTableColumn(Table.NestedJoin(FX2, {"FieldStoreId"}, FXStoreIds, {"FieldStoreId"}, "S", JoinKind.LeftOuter), "S", {"Store ID"}),
+					FX4 = Table.ExpandTableColumn(Table.NestedJoin(FX3, {"EmployeeId_PlannedFor"}, Employees, {"EmployeeId"}, "E", JoinKind.LeftOuter), "E", {"EmployeeName"}),
+					FX5 = Table.ExpandTableColumn(Table.NestedJoin(FX4, {"FieldProjectId"}, Projects, {"FieldProjectId"}, "J", JoinKind.LeftOuter), "J", {"Project"}),
+					FXRows = Table.FromRecords(Table.TransformRows(FX5, (r) =>
+						let
+							Done = r[VisitStatus] = "Done",
+							VisitDate = if Done and r[First Photo] <> null then r[First Photo] else Date.From(r[ScheduledStartDate]),
+							ClockIn = if r[Time In] = null then null else try Time.FromText(Text.Trim(r[Time In]), [Format = "HH:mm", Culture = "en-IE"]) otherwise null,
+							IsCompleted = if Done and (r[Completed Answer] = null or Text.Upper(Text.Trim(r[Completed Answer])) <> "NO") then 1 else 0,
+							IsAttempted = if Done then 1 else 0,
+							Agent = if r[EmployeeName] = null then null else let n = Text.Trim(r[EmployeeName]) in if n = Text.Upper(n) then Text.Proper(n) else n,
+							Minutes = #"In Call Minutes"(r[Time In], r[Time Out]),
+							Project = if r[Project] = null then null else Text.Replace(Text.Replace(Text.Replace(Text.Proper(Text.Trim(r[Project])), " - ", " "), "Bannerc", "Bannerc"), "Bannerb", "BANNERB") & " (FIELD)"
+						in
+							[#"Visit ID" = "FX-" & Text.From(r[FieldVisitId]), #"Visit Ref" = Text.From(r[FieldVisitId]), Source = "FIELD", Campaign = Project,
+							 #"Store ID" = if r[Store ID] <> null then r[Store ID] else "FX-" & Text.From(r[FieldStoreId]), #"Field Agent" = Agent,
+							 #"Visit Start" = if ClockIn <> null then VisitDate & ClockIn else DateTime.From(VisitDate), #"Visit Date" = VisitDate,
+							 Completed = IsCompleted, Attempted = IsAttempted,
+							 Outcome = if IsCompleted = 1 then "Completed" else if IsAttempted = 1 then "Not completed" else "Not visited",
+							 #"In Call Minutes" = Minutes,
+							 #"Reason Not Completed" = if IsAttempted = 1 and IsCompleted = 0 and r[Reason] <> null then Text.Proper(Text.Trim(r[Reason])) else null])),
+					Combined = Table.Combine({SFRows, FXRows}),
+					Typed = Table.TransformColumnTypes(Combined, {{"Visit ID", type text}, {"Visit Ref", type text}, {"Source", type text}, {"Campaign", type text}, {"Store ID", type text}, {"Field Agent", type text}, {"Visit Start", type datetime}, {"Visit Date", type date}, {"Completed", Int64.Type}, {"Attempted", Int64.Type}, {"Outcome", type text}, {"In Call Minutes", Int64.Type}, {"Reason Not Completed", type text}}),
+					// Each store's latest completed visit, for the photo bank's Latest Visit filter
+					LatestByStore = Table.Group(Table.SelectRows(Typed, each [Completed] = 1), {"Store ID"}, {{"Latest Start", each List.Max([Visit Start]), type nullable datetime}}),
+					WithLatest = Table.ExpandTableColumn(Table.NestedJoin(Typed, {"Store ID"}, LatestByStore, {"Store ID"}, "L", JoinKind.LeftOuter), "L", {"Latest Start"}),
+					AddLatest = Table.AddColumn(WithLatest, "Latest Visit", each if [Completed] = 1 and [Visit Start] = [Latest Start] then "Yes" else "No", type text),
+					Final = Table.RemoveColumns(AddLatest, {"Latest Start"})
+				in
+					Final
+

@@ -1,0 +1,264 @@
+/// FIELD workspace that holds the FIELD master dataflows (Example Workspace)
+expression 'FIELD Workspace ID' = "00000000-0000-0000-0000-000000000000" meta [IsParameterQuery=true, Type="Text", IsParameterQueryRequired=true]
+	queryGroup: Parameters
+
+/// Visits dataflow: visits, stores, reps and projects
+expression 'FIELD Visits Dataflow ID' = "00000000-0000-0000-0000-000000000000" meta [IsParameterQuery=true, Type="Text", IsParameterQueryRequired=true]
+	queryGroup: Parameters
+
+/// Surveys dataflow: survey answers, questions and photos
+expression 'FIELD Surveys Dataflow ID' = "00000000-0000-0000-0000-000000000000" meta [IsParameterQuery=true, Type="Text", IsParameterQueryRequired=true]
+	queryGroup: Parameters
+
+/// FIELD client: ExampleClient (AGENCY Ireland FIELD tenant)
+expression 'FIELD Client ID' = 508321 meta [IsParameterQuery=true, Type="Number", IsParameterQueryRequired=true]
+	queryGroup: Parameters
+
+/// First day taken from FIELD; the Salesforce history ends 15 Sep 2026
+expression 'FIELD Cutover' = #date(2026, 9, 16) meta [IsParameterQuery=true, Type="Date", IsParameterQueryRequired=true]
+	queryGroup: Parameters
+
+/// Reads one frozen Salesforce CSV from Team > Shared Documents > ExampleClient > Salesforce History
+expression 'Salesforce History' =
+		(fileName as text) as table =>
+		let
+			Site = SharePoint.Contents("https://example.sharepoint.com/sites/team-site", [ApiVersion = 15]),
+			SharedDocuments = Site{[Name = "Shared Documents"]}[Content],
+			ExampleClientFolder = SharedDocuments{[Name = "ExampleClient"]}[Content],
+			HistoryFolder = ExampleClientFolder{[Name = "Salesforce History"]}[Content],
+			FileContent = HistoryFolder{[Name = fileName]}[Content],
+			Parsed = Csv.Document(FileContent, [Delimiter = ",", Encoding = 65001, QuoteStyle = QuoteStyle.Csv]),
+			Promoted = Table.PromoteHeaders(Parsed, [PromoteAllScalars = true]),
+			// CSV cannot carry nulls, so empty cells come back as empty text
+			Nulls = Table.TransformColumns(Promoted, List.Transform(Table.ColumnNames(Promoted), (col) => {col, each if _ = "" then null else _}))
+		in
+			Nulls
+	queryGroup: Functions
+
+/// Reads one table from a FIELD master dataflow, limited to the ExampleClient client unless allClients is true (FIELD stores are shared between clients)
+expression 'FIELD Table' =
+		(dataflowId as text, entity as text, optional allClients as nullable logical) as table =>
+		let
+			Source = PowerPlatform.Dataflows(null),
+			Workspaces = Source{[Id = "Workspaces"]}[Data],
+			Workspace = Workspaces{[workspaceId = #"FIELD Workspace ID"]}[Data],
+			Dataflow = Workspace{[dataflowId = dataflowId]}[Data],
+			Data = Dataflow{[entity = entity, version = ""]}[Data],
+			Rows = if allClients = true then Data else Table.SelectRows(Data, each [ClientId] = #"FIELD Client ID")
+		in
+			Rows
+	queryGroup: Functions
+
+/// First run of digits in a value, without leading zeros; with leadingOnly, only digits at the very start count
+expression 'First Number' =
+		(value as any, optional leadingOnly as nullable logical) as nullable text =>
+		let
+			Chars = if value = null then {} else Text.ToList(Text.Trim(Text.From(value))),
+			Start = List.PositionOfAny(Chars, {"0".."9"}),
+			Usable = Start = 0 or (Start > 0 and leadingOnly <> true),
+			Digits = if not Usable then {} else List.FirstN(List.Skip(Chars, Start), each _ >= "0" and _ <= "9"),
+			Result = if List.IsEmpty(Digits) then null else Text.From(Number.From(Text.Combine(Digits)))
+		in
+			Result
+	queryGroup: Functions
+
+/// Retailer code of a Salesforce store (BNC, BNN, BNI, BND, BANNERB, BNF or IND) from its name and number, then from the campaign it was visited in most
+expression 'Store Group Code' =
+		(storeName as nullable text, storeNumber as nullable text, campaign as nullable text) as text =>
+		let
+			Upper = Text.Upper((if storeName = null then "" else storeName) & " " & (if storeNumber = null then "" else storeNumber)),
+			Words = Text.Split(Text.Combine(List.Transform(Text.ToList(Upper), each if _ >= "A" and _ <= "Z" then _ else " ")), " "),
+			Has = (word as text) as logical => List.Contains(Words, word),
+			Campaign = if campaign = null then "" else Text.Upper(campaign),
+			Code =
+				if Text.Contains(Upper, "BANNERN") then "BNN"
+				else if Text.Contains(Upper, "BANNERI") then "BNI"
+				else if Text.Contains(Upper, "BANNERD") then "BND"
+				else if Text.Contains(Upper, "BANNERS") then "BNF"
+				else if Has("BANNERJ") or Has("BANNERG") or Has("BANNERK") or Has("BANNERM") or Has("RKA") then "BANNERB"
+				else if Text.Contains(Upper, "BANNERC") then "BNC"
+				else if Text.Contains(Campaign, "BANNERC") then "BNC"
+				else if Text.Contains(Campaign, "BANNERD") then "BND"
+				else if Text.Contains(Campaign, "BANNERB") then "BANNERB"
+				else if Text.Contains(Campaign, "BANNERN") then "BNN"
+				else if Text.Contains(Campaign, "BANNERI") then "BNI"
+				else "IND"
+		in
+			Code
+	queryGroup: Functions
+
+/// Store name reduced to its place words (retailer and road words removed), used to match Salesforce stores to FIELD stores
+expression 'Store Name Key' =
+		(storeName as nullable text) as text =>
+		let
+			Ignore = {"BANNERC", "BANNERN", "EXTRA", "METRO", "BANNERI", "STORES", "STORE", "BANNERD", "BANNERJ", "BANNERG", "BANNERK", "BANNERM", "RKA", "BANNERB", "BANNERS", "THE", "OF", "AND", "CO", "LTD", "EXPRESS", "SUPERSTORE", "SHOPPING", "CENTRE", "CENTER", "SC", "ROAD", "RD", "STREET", "ST"},
+			Upper = if storeName = null then "" else Text.Upper(storeName),
+			Letters = Text.Combine(List.Transform(Text.ToList(Upper), each if _ >= "A" and _ <= "Z" then _ else " ")),
+			Words = List.Select(Text.Split(Letters, " "), each Text.Length(_) > 1 and not List.Contains(Ignore, _)),
+			Key = Text.Combine(List.Sort(List.Distinct(Words)), " ")
+		in
+			Key
+	queryGroup: Functions
+
+/// Minutes between the Time in and Time out answers (time of day only, as the dates were often keyed wrongly); outside 1 to 720 minutes is left blank
+expression 'In Call Minutes' =
+		(timeIn as nullable text, timeOut as nullable text) as nullable number =>
+		let
+			ToTime = (value as nullable text) as nullable time =>
+				if value = null then null
+				else
+					let
+						Trimmed = Text.Trim(value),
+						Clock = if Text.Contains(Trimmed, " ") then Text.AfterDelimiter(Trimmed, " ", {0, RelativePosition.FromEnd}) else Trimmed
+					in
+						try Time.FromText(Clock, [Format = "HH:mm", Culture = "en-IE"]) otherwise try Time.FromText(Clock, "en-IE") otherwise null,
+			StartTime = ToTime(timeIn),
+			EndTime = ToTime(timeOut),
+			Minutes = if StartTime = null or EndTime = null then null else Duration.TotalMinutes(EndTime - StartTime)
+		in
+			if Minutes = null or Minutes < 1 or Minutes > 720 then null else Number.Round(Minutes, 0)
+	queryGroup: Functions
+
+/// Salesforce visits (frozen history to 15 Sep 2026); drops the two FSDU campaigns the old report left out and three test visits with no field agent
+expression 'SF Visits' =
+		let
+			Source = #"Salesforce History"("SF_Visits.csv"),
+			Typed = Table.TransformColumnTypes(Source, {{"VisitId", type text}, {"VisitRef", type text}, {"CampaignId", type text}, {"Campaign", type text}, {"Status", type text}, {"PlannedDate", type datetime}, {"CallStart", type datetime}, {"CallEnd", type datetime}, {"RepName", type text}, {"StoreRef", type text}, {"NotMadeReason", type text}}, "en-US"),
+			Kept = Table.SelectRows(Typed, each [VisitId] <> null and [RepName] <> null and not List.Contains({"ExampleClient Bannern FSDU'S", "ExampleClient Banneri Ladders/FSDU"}, [Campaign]))
+		in
+			Kept
+	queryGroup: Staging
+
+/// Salesforce survey answers of the ExampleClient visits (photo questions were left out at export)
+expression 'SF Answers' =
+		let
+			Source = #"Salesforce History"("SF_Answers.csv"),
+			Typed = Table.TransformColumnTypes(Source, {{"VisitId", type text}, {"Question", type text}, {"ItemName", type text}, {"Answer", type text}, {"AnswerNumeric", type number}}, "en-US")
+		in
+			Typed
+	queryGroup: Staging
+
+/// Salesforce photos of the visits kept
+expression 'SF Photos' =
+		let
+			Source = #"Salesforce History"("SF_Photos.csv"),
+			Typed = Table.TransformColumnTypes(Source, {{"PhotoId", type text}, {"VisitId", type text}, {"Question", type text}, {"SmallUrl", type text}, {"LargeUrl", type text}, {"FullUrl", type text}, {"TakenAt", type datetime}}, "en-US"),
+			Visits = Table.Buffer(Table.SelectColumns(#"SF Visits", {"VisitId"})),
+			Kept = Table.RemoveColumns(Table.NestedJoin(Typed, {"VisitId"}, Visits, {"VisitId"}, "V", JoinKind.Inner), {"V"})
+		in
+			Kept
+	queryGroup: Staging
+
+/// Salesforce image recognition results (Jun to Sep 2026) for the photos kept: the named labels are ExampleClient products, label SKU counts the other products the recognition found
+expression 'SF Recognition' =
+		let
+			Source = #"Salesforce History"("SF_ImageRecognition.csv"),
+			Typed = Table.TransformColumnTypes(Source, {{"ResultId", type text}, {"PhotoId", type text}, {"VisitId", type text}, {"Label", type text}, {"QuantityFound", Int64.Type}, {"RecognisedAt", type datetime}}, "en-US"),
+			Photos = Table.Buffer(Table.SelectColumns(#"SF Photos", {"PhotoId"})),
+			Kept = Table.RemoveColumns(Table.NestedJoin(Typed, {"PhotoId"}, Photos, {"PhotoId"}, "P", JoinKind.Inner), {"P"})
+		in
+			Kept
+	queryGroup: Staging
+
+/// Salesforce stores of the visits kept, each given the Store ID it shares with FIELD: retailer code and store number, else a unique name match to a FIELD store, else SF- and the Salesforce store reference
+expression 'SF Stores' =
+		let
+			Source = #"Salesforce History"("SF_Stores.csv"),
+			Typed = Table.TransformColumnTypes(Source, {{"StoreRef", type text}, {"StoreNumber", type text}, {"StoreName", type text}, {"Town", type text}, {"County", type text}}, "en-US"),
+			Details = Table.Buffer(Table.Distinct(Table.SelectColumns(Typed, {"StoreRef", "StoreNumber", "StoreName", "Town", "County"}), {"StoreRef"})),
+			Visited = Table.Group(Table.SelectColumns(#"SF Visits", {"StoreRef", "Campaign"}), {"StoreRef"}, {{"Main Campaign", each List.Mode([Campaign]), type nullable text}}),
+			WithDetails = Table.ExpandTableColumn(Table.NestedJoin(Visited, {"StoreRef"}, Details, {"StoreRef"}, "D", JoinKind.LeftOuter), "D", {"StoreNumber", "StoreName", "Town", "County"}),
+			AddGroup = Table.AddColumn(WithDetails, "Group Code", each #"Store Group Code"([StoreName], [StoreNumber], [Main Campaign]), type text),
+			// Store numbers only count when the digits lead the Salesforce number or name (or follow TS for Bannern); 0000 placeholders, Eircodes, phone numbers and Salesforce's own Banneri numbering are ignored
+			AddNumber = Table.AddColumn(AddGroup, "Number", each let raw = if [StoreNumber] = null then "" else Text.Upper(Text.Trim([StoreNumber])), bannern = if Text.StartsWith(raw, "TS") then #"First Number"(Text.Middle(raw, 2), true) else null, fromNumber = if bannern <> null then bannern else #"First Number"([StoreNumber], true), found = if fromNumber <> null then fromNumber else #"First Number"([StoreName], true) in if found = "0" then null else found, type nullable text),
+			AddNameKey = Table.AddColumn(AddNumber, "Name Key", each #"Store Name Key"([StoreName]), type text),
+			FlexNames = Table.Buffer(Table.SelectRows(Table.Group(Table.SelectColumns(#"FIELD Stores", {"Group Code", "Name Key", "Store ID"}), {"Group Code", "Name Key"}, {{"Name Match ID", each let ids = List.Distinct([Store ID]) in if List.Count(ids) = 1 then ids{0} else null, type nullable text}}), each [Name Key] <> "" and [Name Match ID] <> null)),
+			WithFlex = Table.ExpandTableColumn(Table.NestedJoin(AddNameKey, {"Group Code", "Name Key"}, FlexNames, {"Group Code", "Name Key"}, "F", JoinKind.LeftOuter), "F", {"Name Match ID"}),
+			AddStoreId = Table.AddColumn(WithFlex, "Store ID", each
+				if [Number] <> null and [Group Code] <> "IND" then [Group Code] & [Number]
+				else if [Name Match ID] <> null then [Name Match ID]
+				else "SF-" & (if [StoreRef] = null then "UNKNOWN" else [StoreRef]), type text)
+		in
+			AddStoreId
+	queryGroup: Staging
+
+/// FIELD ExampleClient visits from the cutover; cancelled bookings dropped
+expression 'FIELD Visits' =
+		let
+			Source = #"FIELD Table"(#"FIELD Visits Dataflow ID", "f_Visits"),
+			Kept = Table.SelectRows(Source, each [Cancelled] <> "Yes" and [ScheduledStartDate] <> null and Date.From([ScheduledStartDate]) >= #"FIELD Cutover"),
+			Selected = Table.SelectColumns(Kept, {"FieldVisitId", "FieldStoreId", "FieldProjectId", "EmployeeId_PlannedFor", "ScheduledStartDate", "VisitStatus"}),
+			Unique = Table.Distinct(Selected, {"FieldVisitId"})
+		in
+			Unique
+	queryGroup: Staging
+
+/// FIELD stores booked for ExampleClient, each given a Store ID: retailer code from the FIELD client reference and the store number (e.g. SUP1731), else FX- and the FIELD store ID
+expression 'FIELD Stores' =
+		let
+			Booked = Table.Distinct(Table.SelectColumns(#"FIELD Visits", {"FieldStoreId"})),
+			AllStores = Table.Distinct(Table.SelectColumns(#"FIELD Table"(#"FIELD Visits Dataflow ID", "d_Stores", true), {"FieldStoreId", "Store", "City", "ClientRef", "Code2"}), {"FieldStoreId"}),
+			Joined = Table.ExpandTableColumn(Table.NestedJoin(Booked, {"FieldStoreId"}, AllStores, {"FieldStoreId"}, "S", JoinKind.LeftOuter), "S", {"Store", "City", "ClientRef", "Code2"}),
+			AddGroup = Table.AddColumn(Joined, "Group Code", each
+				let
+					Ref = if [ClientRef] = null then "" else Text.Upper(Text.Trim(Text.From([ClientRef]))),
+					Letters = Text.Combine(List.FirstN(Text.ToList(Ref), each _ >= "A" and _ <= "Z"))
+				in
+					if Letters = "" then "IND" else Letters, type text),
+			AddNumber = Table.AddColumn(AddGroup, "Number", each let fromCode = #"First Number"([Code2], false), found = if fromCode <> null then fromCode else #"First Number"([ClientRef], false) in if found = "0" then null else found, type nullable text),
+			AddNameKey = Table.AddColumn(AddNumber, "Name Key", each #"Store Name Key"([Store]), type text),
+			AddStoreId = Table.AddColumn(AddNameKey, "Store ID", each if [Number] <> null and [Group Code] <> "IND" then [Group Code] & [Number] else "FX-" & Text.From([FieldStoreId]), type text)
+		in
+			AddStoreId
+	queryGroup: Staging
+
+/// FIELD survey answers of the FIELD visits kept, with the question text. The dataflow upper-cases questions and answers, so Question Lower is used for matching
+expression 'FIELD Answers' =
+		let
+			Source = #"FIELD Table"(#"FIELD Surveys Dataflow ID", "f_Surveys"),
+			Answers = Table.SelectColumns(Source, {"FieldVisitId", "Question_Key", "Answer", "Answer Numeric", "AnswerOrder", "FieldCategoryId"}),
+			Questions = Table.Distinct(Table.SelectColumns(#"FIELD Table"(#"FIELD Surveys Dataflow ID", "d_Questions"), {"Question_Key", "Question"}), {"Question_Key"}),
+			WithQuestion = Table.ExpandTableColumn(Table.NestedJoin(Answers, {"Question_Key"}, Questions, {"Question_Key"}, "Q", JoinKind.LeftOuter), "Q", {"Question"}),
+			Visits = Table.Buffer(Table.SelectColumns(#"FIELD Visits", {"FieldVisitId"})),
+			Kept = Table.RemoveColumns(Table.NestedJoin(WithQuestion, {"FieldVisitId"}, Visits, {"FieldVisitId"}, "V", JoinKind.Inner), {"V"}),
+			AddLower = Table.AddColumn(Kept, "Question Lower", each if [Question] = null then "" else Text.Lower(Text.Trim([Question])), type text)
+		in
+			AddLower
+	queryGroup: Staging
+
+/// FIELD photos of the FIELD visits kept, with the photo question
+expression 'FIELD Photos' =
+		let
+			Source = #"FIELD Table"(#"FIELD Surveys Dataflow ID", "f_Photos"),
+			Photos = Table.Distinct(Table.SelectColumns(Source, {"FieldVisitPhotoId", "FieldVisitId", "Question_Key", "CreatedDate", "PhotoURL_Small", "PhotoURL_Big"}), {"FieldVisitPhotoId"}),
+			Visits = Table.Buffer(Table.SelectColumns(#"FIELD Visits", {"FieldVisitId"})),
+			Kept = Table.RemoveColumns(Table.NestedJoin(Photos, {"FieldVisitId"}, Visits, {"FieldVisitId"}, "V", JoinKind.Inner), {"V"}),
+			Questions = Table.Distinct(Table.SelectColumns(#"FIELD Table"(#"FIELD Surveys Dataflow ID", "d_Questions"), {"Question_Key", "Question"}), {"Question_Key"}),
+			WithQuestion = Table.ExpandTableColumn(Table.NestedJoin(Kept, {"Question_Key"}, Questions, {"Question_Key"}, "Q", JoinKind.LeftOuter), "Q", {"Question"})
+		in
+			WithQuestion
+	queryGroup: Staging
+
+/// The 14 ExampleClient products: survey name (the key in both Salesforce and FIELD), tidy display name, display order and the Salesforce image recognition label
+expression 'Product Catalogue' =
+		let
+			Catalogue = #table(type table [#"Product Key" = text, Product = text, #"Sort Order" = Int64.Type, #"Recognition Label" = nullable text], {
+				{"Product 01 raw name", "Product 01", 1, "PRODUCT 01 SURVEY NAME"},
+				{"Product 02 raw name", "Product 02", 2, null},
+				{"Product 03 raw name", "Product 03", 3, "PRODUCT 03 SURVEY NAME"},
+				{"Product 04 raw name", "Product 04", 4, "PRODUCT 04 SURVEY NAME"},
+				{"Product 05 raw name", "Product 05", 5, "PRODUCT 05 SURVEY NAME"},
+				{"Product 06 raw name", "Product 06", 6, null},
+				{"Product 07 raw name", "Product 07", 7, "PRODUCT 07 SURVEY NAME"},
+				{"Product 08 raw name", "Product 08", 8, "PRODUCT 08 SURVEY NAME"},
+				{"Product 09 raw name", "Product 09", 9, null},
+				{"Product 10 raw name", "Product 10", 10, "PRODUCT 10 SURVEY NAME"},
+				{"Product 11 raw name", "Product 11", 11, "PRODUCT 11 SURVEY NAME"},
+				{"Product 12 raw name", "Product 12", 12, "PRODUCT 12 SURVEY NAME"},
+				{"Product 13 raw name", "Product 13", 13, "PRODUCT 13 SURVEY NAME"},
+				{"Product 14 raw name", "Product 14", 14, null}
+			})
+		in
+			Catalogue
+	queryGroup: Staging
+

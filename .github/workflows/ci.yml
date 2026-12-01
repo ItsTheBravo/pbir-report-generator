@@ -1,0 +1,22 @@
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  generate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Generate the reports and run the integrity check (exits 1 if the remaster loses anything)
+        run: node scripts/report-generator/main.js
+      - name: Every generated JSON file parses
+        run: |
+          node -e "const fs=require('fs'),p=require('path');let n=0;(function w(d){for(const f of fs.readdirSync(d,{withFileTypes:true})){const q=p.join(d,f.name);if(f.isDirectory()){if(f.name!=='node_modules'&&f.name!=='.git')w(q)}else if(/\\.(json|pbir|pbism|platform)$/.test(f.name)){JSON.parse(fs.readFileSync(q,'utf8'));n++}}})('.');console.log(n+' JSON files parse')"
