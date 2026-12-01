@@ -2,4 +2,4 @@
 *.Report/
 node_modules/
 .env
-
+demo/

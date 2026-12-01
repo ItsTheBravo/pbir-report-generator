@@ -2,6 +2,14 @@
 
 A Node.js generator that writes complete Power BI reports (PBIR format) from code, a sample semantic model in TMDL, and a PowerShell script that publishes both to a Microsoft Fabric workspace through the REST API. This is an anonymised copy of a real work project: the client, retailers, workspace and products are placeholders, there are no IDs, real logos or data, and the brand kit is invented.
 
+![A generated dashboard page: visits, completion and time in call, on synthetic data](docs/img/generated-coverage.png)
+
+![A generated availability page: by product and by store at each store's latest visit](docs/img/generated-availability.png)
+
+*Two pages of the generated dashboard, rendered in Power BI Desktop from synthetic data: 24 made-up stores, 8 products,
+6 field agents and three months of visits. Make the same demo with `py scripts/make_demo_data.py`, open
+`demo/Example Client (FIELD).pbip` and refresh. No figure comes from a client.*
+
 ## Approach
 
 - **Generator** (`scripts/report-generator/`): `main.js` writes three reports beside the semantic model: a dashboard, an image-recognition report bound to the published model, and a "remastered" version of the dashboard in a house layout. Pages and visuals are described in code (`pages_*.js`, `visuals.js`, `lib.js`), so a model change means rerunning the generator rather than redrawing visuals by hand.
