@@ -1,0 +1,25 @@
+name: run-from-clone
+# The README's "How to run it" steps on Windows and macOS, from a fresh checkout.
+on:
+  push:
+    paths: [README.md, scripts/**, .github/workflows/run-from-clone.yml]
+  workflow_dispatch:
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Generate the reports (the integrity check exits 1 on a failure)
+        run: node scripts/report-generator/main.js
+      - name: Optional demo data
+        run: python scripts/make_demo_data.py

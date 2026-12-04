@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1278 366" width="1278" height="366" role="img" aria-label="Reports generated from code, checked, then published" font-family="Segoe UI, system-ui, sans-serif">
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#9aa5b4"/></marker></defs>
+<rect width="1278" height="366" fill="#ffffff"/>
+<text x="24" y="34" font-size="18" font-weight="600" fill="#1b2430">Reports generated from code, checked, then published</text>
+<rect x="24" y="100.0" width="190" height="56" rx="8" fill="#f4f7fb" stroke="#2457a6" stroke-width="1.6"/>
+<text x="36" y="123.0" font-size="13" font-weight="600" fill="#1b2430">Brand kit</text>
+<text x="36" y="142.0" font-size="11" fill="#5b6675">colours, fonts, logos</text>
+<rect x="24" y="244.0" width="190" height="56" rx="8" fill="#f4f7fb" stroke="#2457a6" stroke-width="1.6"/>
+<text x="36" y="267.0" font-size="13" font-weight="600" fill="#1b2430">Semantic model</text>
+<text x="36" y="286.0" font-size="11" fill="#5b6675">TMDL: 7 tables, measures</text>
+<rect x="284" y="172.0" width="190" height="56" rx="8" fill="#f4f7fb" stroke="#9aa5b4" stroke-width="1"/>
+<text x="296" y="195.0" font-size="13" font-weight="600" fill="#1b2430">Generator (main.js)</text>
+<text x="296" y="214.0" font-size="11" fill="#5b6675">pages and visuals in code</text>
+<rect x="544" y="100.0" width="190" height="56" rx="8" fill="#f4f7fb" stroke="#9aa5b4" stroke-width="1"/>
+<text x="556" y="123.0" font-size="13" font-weight="600" fill="#1b2430">Dashboard</text>
+<text x="556" y="142.0" font-size="11" fill="#5b6675">PBIR, written by code</text>
+<rect x="544" y="172.0" width="190" height="56" rx="8" fill="#f4f7fb" stroke="#9aa5b4" stroke-width="1"/>
+<text x="556" y="195.0" font-size="13" font-weight="600" fill="#1b2430">Image-recognition report</text>
+<text x="556" y="214.0" font-size="11" fill="#5b6675">PBIR, bound to the model</text>
+<rect x="544" y="244.0" width="190" height="56" rx="8" fill="#f4f7fb" stroke="#9aa5b4" stroke-width="1"/>
+<text x="556" y="267.0" font-size="13" font-weight="600" fill="#1b2430">Remastered dashboard</text>
+<text x="556" y="286.0" font-size="11" fill="#5b6675">house layout, client colours</text>
+<rect x="804" y="172.0" width="190" height="56" rx="8" fill="#f4f7fb" stroke="#9aa5b4" stroke-width="1"/>
+<text x="816" y="195.0" font-size="13" font-weight="600" fill="#1b2430">Integrity check</text>
+<text x="816" y="214.0" font-size="11" fill="#5b6675">nothing lost, every field exists</text>
+<rect x="1064" y="172.0" width="190" height="56" rx="8" fill="#f4f7fb" stroke="#9aa5b4" stroke-width="1"/>
+<text x="1076" y="195.0" font-size="13" font-weight="600" fill="#1b2430">publish.ps1</text>
+<text x="1076" y="214.0" font-size="11" fill="#5b6675">Fabric REST API, refresh set</text>
+<path d="M214,128.0 C249.0,128.0 249.0,200.0 284,200.0" stroke="#9aa5b4" stroke-width="1.5" fill="none" marker-end="url(#a)"/>
+<path d="M214,272.0 C249.0,272.0 249.0,200.0 284,200.0" stroke="#9aa5b4" stroke-width="1.5" fill="none" marker-end="url(#a)"/>
+<path d="M474,200.0 C509.0,200.0 509.0,128.0 544,128.0" stroke="#9aa5b4" stroke-width="1.5" fill="none" marker-end="url(#a)"/>
+<path d="M474,200.0 C509.0,200.0 509.0,200.0 544,200.0" stroke="#9aa5b4" stroke-width="1.5" fill="none" marker-end="url(#a)"/>
+<path d="M474,200.0 C509.0,200.0 509.0,272.0 544,272.0" stroke="#9aa5b4" stroke-width="1.5" fill="none" marker-end="url(#a)"/>
+<path d="M734,128.0 C769.0,128.0 769.0,200.0 804,200.0" stroke="#9aa5b4" stroke-width="1.5" fill="none" marker-end="url(#a)"/>
+<path d="M734,272.0 C769.0,272.0 769.0,200.0 804,200.0" stroke="#9aa5b4" stroke-width="1.5" fill="none" marker-end="url(#a)"/>
+<path d="M994,200.0 C1029.0,200.0 1029.0,200.0 1064,200.0" stroke="#9aa5b4" stroke-width="1.5" fill="none" marker-end="url(#a)"/>
+<text x="24" y="348" font-size="12" fill="#5b6675">If the remastered report loses a slicer, card, chart or table, or binds a field the model lacks, the generator exits 1 and CI fails.</text>
+</svg>
