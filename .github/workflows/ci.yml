@@ -20,3 +20,10 @@ jobs:
       - name: Every generated JSON file parses
         run: |
           node -e "const fs=require('fs'),p=require('path');let n=0;(function w(d){for(const f of fs.readdirSync(d,{withFileTypes:true})){const q=p.join(d,f.name);if(f.isDirectory()){if(f.name!=='node_modules'&&f.name!=='.git')w(q)}else if(/\\.(json|pbir|pbism|platform)$/.test(f.name)){JSON.parse(fs.readFileSync(q,'utf8'));n++}}})('.');console.log(n+' JSON files parse')"
+      - name: Validate the three generated reports with Microsoft's PBIR validator (fails on any error)
+        run: |
+          npm install -g @microsoft/powerbi-report-authoring-cli@0.5.0
+          for r in *.Report; do
+            echo "== $r"
+            powerbi-report-author validate "$r" | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{const j=JSON.parse(s).data;console.log(j.result,'errors:',j.errorCount,'warnings:',j.warningCount);if(j.errorCount)process.exit(1)})"
+          done
